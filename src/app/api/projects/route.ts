@@ -86,6 +86,7 @@ export async function GET() {
       include: {
         milestones: {
           include: {
+            tasks: { select: { status: true } },
             _count: { select: { tasks: true } },
           },
         },

@@ -10,7 +10,7 @@ import {
   Trash2,
   Edit2,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 
 interface GeneratedTask {
@@ -29,10 +29,34 @@ export default function NewProjectPage() {
   const router = useRouter();
   const [description, setDescription] = useState("");
   const [title, setTitle] = useState("");
+  const [techStack, setTechStack] = useState<string[]>([]);
+  const [techInput, setTechInput] = useState("");
+  const [targetDate, setTargetDate] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [milestones, setMilestones] = useState<GeneratedMilestone[] | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const addTech = () => {
+    const tag = techInput.trim();
+    if (tag && !techStack.includes(tag)) {
+      setTechStack((prev) => [...prev, tag]);
+    }
+    setTechInput("");
+  };
+
+  const removeTech = (tag: string) => {
+    setTechStack((prev) => prev.filter((t) => t !== tag));
+  };
+
+  const handleTechKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter" || e.key === ",") {
+      e.preventDefault();
+      addTech();
+    } else if (e.key === "Backspace" && !techInput && techStack.length > 0) {
+      setTechStack((prev) => prev.slice(0, -1));
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,6 +90,33 @@ export default function NewProjectPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title, description, milestones }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to save project");
+
+      router.push("/dashboard");
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveToDatabase = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title,
+          description,
+          techStack,
+          targetDate: targetDate || undefined,
+          milestones,
+        }),
       });
 
       const data = await res.json();
@@ -286,6 +337,61 @@ export default function NewProjectPage() {
               <p className="mt-2 text-xs text-slate-500">
                 Tip: The more detailed your description, the more accurate the AI breakdown will be.
               </p>
+            </div>
+
+            {/* Tech Stack Tag Input */}
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                Tech Stack <span className="text-slate-400">(opsional)</span>
+              </label>
+              <div className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500">
+                {techStack.map((tag) => (
+                  <span
+                    key={tag}
+                    className="flex items-center gap-1 rounded-full bg-blue-100 px-2.5 py-1 text-xs font-medium text-blue-700"
+                  >
+                    {tag}
+                    <button
+                      type="button"
+                      onClick={() => removeTech(tag)}
+                      className="ml-0.5 text-blue-400 hover:text-blue-700"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                <input
+                  type="text"
+                  value={techInput}
+                  onChange={(e) => setTechInput(e.target.value)}
+                  onKeyDown={handleTechKeyDown}
+                  onBlur={addTech}
+                  placeholder={
+                    techStack.length === 0
+                      ? "Next.js, PostgreSQL, Prisma... (Enter untuk tambah)"
+                      : ""
+                  }
+                  className="min-w-[120px] flex-1 bg-transparent text-sm outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Target Date */}
+            <div>
+              <label
+                htmlFor="targetDate"
+                className="mb-1.5 block text-sm font-medium text-slate-700"
+              >
+                Target Selesai <span className="text-slate-400">(opsional, default 3 bulan)</span>
+              </label>
+              <input
+                type="date"
+                id="targetDate"
+                value={targetDate}
+                onChange={(e) => setTargetDate(e.target.value)}
+                min={new Date().toISOString().split("T")[0]}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 transition-all outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
+              />
             </div>
 
             <div className="pt-2">
