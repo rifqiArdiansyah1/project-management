@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { getSession } from "@/lib/session";
+import { getRateLimiter } from "@/lib/rate-limit";
 import {
   genAI,
   GEMINI_MODEL,
@@ -9,17 +12,48 @@ import {
   ROADMAP_RESPONSE_SCHEMA,
 } from "@/lib/gemini";
 
+const generateRoadmapSchema = z.object({
+  title: z.string().min(3, "Title must be at least 3 characters"),
+  description: z.string().min(10, "Description must be at least 10 characters"),
+  techStack: z.array(z.string()).optional(),
+  targetDate: z.string().optional(),
+});
+
 export async function POST(request: NextRequest) {
   try {
+    const session = await getSession();
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     if (!process.env.GEMINI_API_KEY) {
       return NextResponse.json({ error: "GEMINI_API_KEY is not configured" }, { status: 500 });
     }
 
-    const { title, description, techStack, targetDate } = await request.json();
+    // Rate Limiting
+    const rateLimiter = getRateLimiter();
+    if (rateLimiter) {
+      const { success, limit, remaining, reset } = await rateLimiter.limit(session.user.id);
 
-    if (!title || !description) {
-      return NextResponse.json({ error: "Title and description are required" }, { status: 400 });
+      if (!success) {
+        return NextResponse.json(
+          { error: "Too many requests. Please try again later." },
+          {
+            status: 429,
+            headers: {
+              "X-RateLimit-Limit": limit.toString(),
+              "X-RateLimit-Remaining": remaining.toString(),
+              "X-RateLimit-Reset": reset.toString(),
+            },
+          }
+        );
+      }
     }
+
+    const body = await request.json();
+    const validatedData = generateRoadmapSchema.parse(body);
+
+    const { title, description, techStack, targetDate } = validatedData;
 
     const model = genAI.getGenerativeModel({
       model: GEMINI_MODEL,
@@ -54,6 +88,12 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     console.error("AI Generation Error:", error);
+    if (error instanceof z.ZodError) {
+      return NextResponse.json(
+        { error: "Validation error", details: error.errors },
+        { status: 400 }
+      );
+    }
     const msg = error instanceof Error ? error.message : "Unknown error";
     return NextResponse.json(
       { error: "Failed to generate roadmap", details: msg },
