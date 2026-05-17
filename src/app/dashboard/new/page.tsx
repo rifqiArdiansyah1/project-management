@@ -308,8 +308,8 @@ export default function NewProjectPage() {
               <Sparkles size={16} className="text-blue-600" />
             </div>
             <p className="text-sm text-slate-600">
-              Powered by <span className="font-semibold text-slate-900">Gemini 1.5</span>. It takes
-              about 10-15 seconds to generate the roadmap.
+              Powered by <span className="font-semibold text-slate-900">Gemini 2.5 Flash</span>. It
+              takes about 10-15 seconds to generate the roadmap.
             </p>
           </div>
         </div>

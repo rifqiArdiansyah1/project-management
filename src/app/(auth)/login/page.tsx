@@ -1,12 +1,27 @@
 "use client";
 
 import { signIn } from "next-auth/react";
+import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { GitCompareArrows } from "lucide-react";
+import { GitMerge, AlertCircle } from "lucide-react";
+import { Suspense } from "react";
 
-export default function LoginPage() {
+const AUTH_ERRORS: Record<string, string> = {
+  OAuthAccountNotLinked:
+    "Email ini sudah terdaftar dengan metode login berbeda. Gunakan provider yang sama saat pertama kali mendaftar.",
+  OAuthSignin: "Terjadi kesalahan saat memulai proses OAuth. Silakan coba lagi.",
+  OAuthCallback: "Terjadi kesalahan saat callback OAuth. Silakan coba lagi.",
+  Callback: "Terjadi kesalahan pada proses autentikasi.",
+  Default: "Terjadi kesalahan. Silakan coba lagi.",
+};
+
+function LoginContent() {
+  const searchParams = useSearchParams();
+  const errorCode = searchParams.get("error");
+  const errorMessage = errorCode ? (AUTH_ERRORS[errorCode] ?? AUTH_ERRORS.Default) : null;
+
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-950">
       {/* Background Neon Elements */}
@@ -48,6 +63,18 @@ export default function LoginPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="mt-4 grid gap-4">
+            {/* Error Banner */}
+            {errorMessage && (
+              <motion.div
+                initial={{ opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2.5 text-sm text-red-400"
+              >
+                <AlertCircle size={16} className="mt-0.5 shrink-0" />
+                <span>{errorMessage}</span>
+              </motion.div>
+            )}
+
             <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
               <Button
                 variant="outline"
@@ -83,7 +110,7 @@ export default function LoginPage() {
                 className="w-full border-slate-700 bg-slate-800/50 text-white hover:bg-slate-700/50 hover:text-white"
                 onClick={() => signIn("github", { callbackUrl: "/dashboard" })}
               >
-                <GitCompareArrows className="mr-2 h-4 w-4" />
+                <GitMerge className="mr-2 h-4 w-4" />
                 Sign in with GitHub
               </Button>
             </motion.div>
@@ -91,5 +118,13 @@ export default function LoginPage() {
         </Card>
       </motion.div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense>
+      <LoginContent />
+    </Suspense>
   );
 }

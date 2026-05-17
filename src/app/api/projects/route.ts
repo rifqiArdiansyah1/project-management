@@ -1,102 +1,105 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getServerSession } from "next-auth/next";
-import { authOptions } from "@/lib/auth";
+import { getSession } from "@/lib/session";
+import { ProjectStatus } from "@/generated/prisma";
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    let userId = session?.user?.id;
-
-    // Fallback for local development if Google Auth is not set up
-    if (!userId && process.env.NODE_ENV === "development") {
-      const dummyUser = await prisma.user.upsert({
-        where: { email: "dev@example.com" },
-        update: {},
-        create: { email: "dev@example.com", name: "Developer" },
-      });
-      userId = dummyUser.id;
-    }
-
-    if (!userId) {
+    const session = await getSession();
+    if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { title, description, milestones } = await req.json();
+    const userId = session.user.id;
+    const { name, title, description, techStack, githubRepo, startDate, targetDate, milestones } =
+      await req.json();
 
-    if (!title || !milestones) {
-      return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
+    const projectName = name || title; // accept both 'name' and 'title'
+    if (!projectName) {
+      return NextResponse.json({ error: "Project name (title) is required" }, { status: 400 });
     }
+
+    // Default: start today, target 3 months from now
+    const resolvedStart = startDate ? new Date(startDate) : new Date();
+    const resolvedTarget = targetDate
+      ? new Date(targetDate)
+      : new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
 
     const project = await prisma.project.create({
       data: {
-        title,
-        description,
+        name: projectName,
+        description: description || "",
+        techStack: techStack || [],
+        githubRepo: githubRepo || null,
+        status: ProjectStatus.ACTIVE,
+        startDate: resolvedStart,
+        targetDate: resolvedTarget,
         userId,
       },
     });
 
-    for (const m of milestones) {
-      const milestone = await prisma.milestone.create({
-        data: {
-          title: m.title,
-          projectId: project.id,
-        },
-      });
+    // Create milestones + tasks if provided (from AI roadmap)
+    if (milestones && Array.isArray(milestones)) {
+      for (let i = 0; i < milestones.length; i++) {
+        const m = milestones[i];
+        const milestone = await prisma.milestone.create({
+          data: {
+            title: m.title,
+            description: m.description || null,
+            estimatedHours: m.estimatedHours || 8,
+            difficulty: m.difficulty || "MEDIUM",
+            startDate: resolvedStart,
+            endDate: resolvedTarget,
+            order: i + 1,
+            projectId: project.id,
+          },
+        });
 
-      if (m.tasks && Array.isArray(m.tasks)) {
-        for (const t of m.tasks) {
-          await prisma.task.create({
-            data: {
+        if (m.tasks && Array.isArray(m.tasks)) {
+          await prisma.task.createMany({
+            data: m.tasks.map((t: { title: string }) => ({
               title: t.title,
-              description: t.description || "",
-              estimated: Number(t.estimated) || 60,
-              difficulty: t.difficulty || "MEDIUM",
-              projectId: project.id,
               milestoneId: milestone.id,
-            },
+            })),
           });
         }
       }
     }
 
     return NextResponse.json({ success: true, project });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Project Creation Error:", error);
-    return NextResponse.json({ error: "Failed to save project" }, { status: 500 });
+    const msg = error instanceof Error ? error.message : "Unknown error";
+    return NextResponse.json({ error: "Failed to save project", details: msg }, { status: 500 });
   }
 }
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   try {
-    const session = await getServerSession(authOptions);
-    let userId = session?.user?.id;
-
-    if (!userId && process.env.NODE_ENV === "development") {
-      const dummyUser = await prisma.user.findUnique({ where: { email: "dev@example.com" } });
-      userId = dummyUser?.id;
-    }
-
-    if (!userId) {
+    const session = await getSession();
+    if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const projects = await prisma.project.findMany({
-      where: { userId },
+      where: { userId: session.user.id },
       include: {
+        milestones: {
+          include: {
+            _count: { select: { tasks: true } },
+          },
+        },
         _count: {
-          select: { tasks: true, milestones: true },
+          select: { milestones: true, healthChecks: true },
         },
       },
       orderBy: { createdAt: "desc" },
     });
 
     return NextResponse.json({ success: true, projects });
-  } catch (error: any) {
-    console.error("Project Fetch Error:", error);
-    return NextResponse.json(
-      { error: "Failed to fetch projects", details: error.message },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : "Unknown error";
+    console.error("Project Fetch Error:", msg);
+    return NextResponse.json({ error: "Failed to fetch projects", details: msg }, { status: 500 });
   }
 }
