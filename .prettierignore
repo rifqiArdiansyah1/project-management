@@ -1,0 +1,19 @@
+# Build outputs
+.next/
+out/
+build/
+dist/
+
+# Dependencies
+node_modules/
+
+# Prisma generated
+src/generated/
+
+# Env files
+.env
+.env.*
+
+# Misc
+*.min.js
+public/
