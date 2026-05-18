@@ -12,8 +12,9 @@ import {
   Database,
   Layout,
   Code2,
+  RefreshCcw,
 } from "lucide-react";
-import { useState, KeyboardEvent, useEffect } from "react";
+import { useState, KeyboardEvent, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 
 interface GeneratedTask {
@@ -62,6 +63,8 @@ export default function NewProjectPage() {
   const [error, setError] = useState<string | null>(null);
   const [milestones, setMilestones] = useState<GeneratedMilestone[] | null>(null);
   const [saving, setSaving] = useState(false);
+  const [isSuccess, setIsSuccess] = useState(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   // Loading animation effect
   useEffect(() => {
@@ -95,16 +98,23 @@ export default function NewProjectPage() {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim() || !description.trim()) {
-      setError("Title dan Description wajib diisi.");
-      return;
-    }
-
+  const generateRoadmap = async () => {
     setStep(2);
     setError(null);
     setLoadingMsgIndex(0);
+
+    // Cancel previous request if any
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+
+    const abortController = new AbortController();
+    abortControllerRef.current = abortController;
+
+    // Set a 30-second timeout
+    const timeoutId = setTimeout(() => {
+      abortController.abort();
+    }, 30000);
 
     try {
       const res = await fetch("/api/generate-roadmap", {
@@ -116,7 +126,10 @@ export default function NewProjectPage() {
           techStack,
           targetDate: targetDate || undefined,
         }),
+        signal: abortController.signal,
       });
+
+      clearTimeout(timeoutId);
 
       const data = await res.json();
 
@@ -127,9 +140,29 @@ export default function NewProjectPage() {
       setMilestones(data.data.milestones);
       setStep(3);
     } catch (err: any) {
-      setError(err.message);
+      clearTimeout(timeoutId);
+      if (err.name === "AbortError") {
+        setError("Permintaan terlalu lama. Silakan coba lagi.");
+      } else {
+        setError(err.message);
+      }
       setStep(1); // Go back to step 1 on error
+    } finally {
+      abortControllerRef.current = null;
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !description.trim()) {
+      setError("Title dan Description wajib diisi.");
+      return;
+    }
+    await generateRoadmap();
+  };
+
+  const handleRegenerate = async () => {
+    await generateRoadmap();
   };
 
   const handleSaveToDatabase = async () => {
@@ -151,7 +184,11 @@ export default function NewProjectPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to save project");
 
-      router.push("/dashboard");
+      setIsSuccess(true);
+      // Wait for animation to complete before redirect
+      setTimeout(() => {
+        router.push("/dashboard");
+      }, 1000);
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -251,12 +288,29 @@ export default function NewProjectPage() {
               Back to Edit
             </button>
             <button
-              onClick={handleSaveToDatabase}
-              disabled={saving}
-              className="flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-2.5 font-medium text-white shadow-md shadow-blue-200 transition-all hover:bg-blue-700 active:scale-[0.98] disabled:opacity-50"
+              onClick={handleRegenerate}
+              className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 font-medium text-slate-700 shadow-sm transition-all hover:bg-slate-50 hover:text-blue-600 active:scale-95"
             >
-              {saving ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
-              {saving ? "Saving..." : "Save Project"}
+              <RefreshCcw size={16} />
+              Regenerate
+            </button>
+            <button
+              onClick={handleSaveToDatabase}
+              disabled={saving || isSuccess}
+              className={`flex items-center gap-2 rounded-xl px-6 py-2.5 font-medium text-white shadow-md transition-all active:scale-[0.98] disabled:opacity-70 ${
+                isSuccess
+                  ? "bg-green-600 shadow-green-200 hover:bg-green-700"
+                  : "bg-blue-600 shadow-blue-200 hover:bg-blue-700"
+              }`}
+            >
+              {saving ? (
+                <Loader2 size={18} className="animate-spin" />
+              ) : isSuccess ? (
+                <CheckCircle2 size={18} className="animate-in zoom-in duration-300" />
+              ) : (
+                <Save size={18} />
+              )}
+              {saving ? "Saving..." : isSuccess ? "Saved!" : "Save Project"}
             </button>
           </div>
         </div>
